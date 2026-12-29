@@ -2,5 +2,7 @@ node_modules
 bun.lock
 .env
 .env.opencode-mcp
+.env.*
+!.env.example
 service.json
 logs/
