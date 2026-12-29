@@ -6,3 +6,4 @@ bun.lock
 !.env.example
 service.json
 logs/
+.playwright-mcp/
