@@ -23,6 +23,11 @@
             "input": 872000,
             "output": 32000
           }
+        },
+        // Image model for generate_image; the `/images` entrypoint is required.
+        "gpt-image-2": {
+          "type": "image",
+          "package": "@opencode/ai/providers/openai-compatible/images"
         }
       }
     },
@@ -48,6 +53,9 @@
         }
       }
     }
+  },
+  "experimental": {
+    "image_generate": { "model": "cliproxy/gpt-image-2" }
   },
   // Local plugins in ./plugins (dotenv, route-monitor) are discovered
   // automatically by V2, so only published packages are listed here.
