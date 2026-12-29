@@ -49,38 +49,11 @@ function loadDotEnv(filePath: string) {
 export default Plugin.define({
   id: "local.dotenv",
   async setup(ctx) {
+    // Entries from `.env` are deliberately NOT exported into process.env:
+    // every agent shell tool would inherit unrelated credentials. Only the
+    // cliproxy provider settings below are injected. Local MCP servers get
+    // their own env from `.opencode/mcp.mjs`.
     const env = loadDotEnv(ENV_FILE)
-
-    for (const [key, value] of Object.entries(env)) {
-      if (value && process.env[key] === undefined) {
-        process.env[key] = value
-      }
-    }
-
-    const baseURL = process.env.OMNIROUTE_BASE_URL || env.OMNIROUTE_BASE_URL
-    const apiKey = process.env.OMNIROUTE_API_KEY || env.OMNIROUTE_API_KEY
-
-    if (baseURL || apiKey) {
-      const settings = {
-        ...(baseURL ? { baseURL } : {}),
-        ...(apiKey ? { apiKey } : {}),
-      }
-
-      await ctx.provider.transform((editor) => {
-        if (editor.get("omniroute")) {
-          editor.update("omniroute", (provider) => {
-            provider.settings = { ...provider.settings, ...settings }
-          })
-          return
-        }
-
-        // Config-defined providers are not yet visible in this editor.
-        editor.add({
-          info: { ...Provider.Info.empty(Provider.ID.make("omniroute")), settings },
-          models: [],
-        })
-      })
-    }
 
     const cliproxyBaseURL = process.env.CLIPROXY_BASE_URL || env.CLIPROXY_BASE_URL
     const cliproxyApiKey = process.env.CLIPROXY_API_KEY || env.CLIPROXY_API_KEY
@@ -105,18 +78,5 @@ export default Plugin.define({
         })
       })
     }
-
-    await ctx.mcp.transform((editor) => {
-      if (!editor.get("omnicode")) return
-      if (!env.OMNIROUTE_MCP_URL) return
-
-      editor.update("omnicode", (server) => {
-        if (server.type !== "remote") return
-        server.url = env.OMNIROUTE_MCP_URL
-        if (env.OMNIROUTE_MCP_TOKEN) {
-          server.headers = { ...server.headers, Authorization: `Bearer ${env.OMNIROUTE_MCP_TOKEN}` }
-        }
-      })
-    })
   },
 })

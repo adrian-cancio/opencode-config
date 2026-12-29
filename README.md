@@ -63,7 +63,7 @@ These can be used from any OpenCode session.
 
 ## MCP Notes
 
-- Secrets are loaded from `.env` by `plugins/dotenv.ts` and `.opencode/mcp.mjs`.
+- `plugins/dotenv.ts` reads `.env` only to inject the `cliproxy` provider settings (`CLIPROXY_BASE_URL`, `CLIPROXY_API_KEY`; the process environment takes precedence). Local MCP servers get their variables from `.opencode/mcp.mjs`, which merges `.env` itself, so OpenCode's agent shell tools do not inherit the other `.env` secrets. `{env:VAR}` placeholders in `opencode.jsonc` are resolved before plugins run, so values that exist only in `.env` are not supplied to them.
 - `playwright` launches its own managed browser instance (headed by default, persistent profile).
 - `brave-search` requires `BRAVE_API_KEY`.
 - `github` and `context7` are remote stdio servers proxied through `mcp-remote`.

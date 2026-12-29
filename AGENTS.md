@@ -81,7 +81,7 @@ Layout:
 - `agents/*.md` — custom agents. `mode: primary` shows in the Tab cycle; `mode: subagent` is invoked with `@name`. Per-agent `permissions` rules are appended after the global `permissions` list and the last matching rule wins, so an agent can be more or less permissive than the default.
 - `commands/*.md` — custom slash commands (frontmatter `description` + prompt body).
 - `skills/*/SKILL.md` — on-demand workflows, loaded when the task matches the description.
-- `plugins/*.ts` — TypeScript plugins (bun runtime). `dotenv.ts` loads `.env` into the main process.
+- `plugins/*.ts` — TypeScript plugins (bun runtime). `dotenv.ts` reads `.env` only to inject the `cliproxy` provider settings (process env takes precedence); it does not copy `.env` entries into `process.env`.
 - `.opencode/` — helpers. `mcp.mjs` is the single launcher for all local MCP servers; `--dry-run` resolves a server without spawning it.
 - `scripts/*.mjs` — config validation, MCP dry-run, and startup smoke test.
 - `node_modules/` — the MCP server binaries are npm packages installed here.
@@ -108,6 +108,6 @@ Never put real secrets in `opencode.jsonc` or any committed file. Use `{env:VAR}
 
 ## Secrets Handling
 
-- `.env` is gitignored; `.env.example` lists every required variable and is the source of truth for what the launcher and `dotenv.ts` expect.
+- `.env` is gitignored; `.env.example` lists every required variable and is the source of truth for the variables that the launcher (`.opencode/mcp.mjs`, which merges `.env` for MCP children) and `dotenv.ts` (`CLIPROXY_*` provider settings only) expect. Other `.env` secrets are not exposed to agent shell tools, and `{env:VAR}` placeholders in `opencode.jsonc` are not filled from `.env` by the plugin.
 - The global `permissions` rules ask before reading `*.env` and `*.env.*` files (`.env.example` stays allowed), before shell commands that would print those files, and before `git push/reset/restore/clean` and `rm`. Do not bypass these with bash.
 - The `security` subagent (`@security`) scans staged diffs for leaked secrets before committing; run it when a commit includes new files or config.
