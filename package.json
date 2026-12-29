@@ -1,6 +1,6 @@
 {
   "scripts": {
-    "check": "node scripts/check-config.mjs && node scripts/check-mcp.mjs",
+    "check": "node scripts/check-config.mjs && node scripts/test-mcp-defaults.mjs && node scripts/check-mcp.mjs",
     "check:config": "node scripts/check-config.mjs",
     "check:mcp": "node scripts/check-mcp.mjs",
     "check:startup": "node scripts/check-startup.mjs"

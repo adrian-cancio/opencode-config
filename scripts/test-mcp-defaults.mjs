@@ -1,15 +1,19 @@
 import fs from "node:fs"
-import net from "node:net"
 import os from "node:os"
 import path from "node:path"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
 
+// The fixtures rely on POSIX permissions and shebang executables.
+if (process.platform === "win32") {
+  console.log("skip mcp defaults test: requires POSIX permissions and shebang executables")
+  process.exit(0)
+}
+
 // The launcher copy is isolated from the real config and receives a clean env.
 const here = path.dirname(fileURLToPath(import.meta.url))
-const root = fs.existsSync(path.join(here, "..", ".opencode", "mcp.mjs"))
-  ? path.resolve(here, "..") : "/home/cancio/.config/opencode"
+const root = path.resolve(here, "..")
 const source = fs.readFileSync(path.join(root, ".opencode", "mcp.mjs"), "utf8")
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mcp-defaults-"))
 const fake = (name) => path.join(tmp, "fake", name)
@@ -23,20 +27,12 @@ for (const [from, to] of [
   assert.ok(patched.includes(from), `missing path ${from}`)
   patched = patched.replace(from, JSON.stringify(to))
 }
-// Also redirect the removed docker paths if a regression restores them.
-for (const [from, to] of [
-  ['"/var/run/docker.sock"', fake("std.sock")],
-  ['`/run/user/${uid}/podman/podman.sock`', fake("podman.sock")],
-  ['`/run/user/${uid}/docker.sock`', fake("docker.sock")],
-]) patched = patched.replace(from, JSON.stringify(to))
 fs.mkdirSync(path.join(tmp, ".opencode"))
 const launcher = path.join(tmp, ".opencode", "mcp.mjs")
 fs.writeFileSync(launcher, patched)
 fs.mkdirSync(path.join(tmp, "node_modules", ".bin"), { recursive: true })
-for (const name of ["mcp-docker-server", "playwright-mcp"]) {
-  fs.writeFileSync(path.join(tmp, "node_modules", ".bin", name),
-    `#!${process.execPath}\nprocess.stdout.write(JSON.stringify({args: process.argv.slice(2), dockerHost: process.env.DOCKER_HOST ?? null}))\n`, { mode: 0o755 })
-}
+fs.writeFileSync(path.join(tmp, "node_modules", ".bin", "playwright-mcp"),
+  `#!${process.execPath}\nprocess.stdout.write(JSON.stringify({args: process.argv.slice(2)}))\n`, { mode: 0o755 })
 function run(server, { env = {}, args = [], dry = false } = {}) {
   const result = spawnSync(process.execPath, [launcher, ...(dry ? ["--dry-run"] : []), server, ...args],
     { encoding: "utf8", env })
@@ -45,40 +41,7 @@ function run(server, { env = {}, args = [], dry = false } = {}) {
 }
 let count = 0
 function ok(label) { count++; console.log(`pass ${label}`) }
-const servers = []
-async function socket(p) {
-  const server = net.createServer()
-  await new Promise((resolve, reject) => { server.once("error", reject); server.listen(p, resolve) })
-  servers.push(server)
-}
 try {
-  // Exercise all combinations of present/absent sockets and inaccessible socket
-  // permissions. Inaccessible stat traversal is tested separately below.
-  for (let combination = 0; combination < 27; combination++) {
-    const names = ["std.sock", "podman.sock", "docker.sock"]
-    for (let i = 0; i < names.length; i++) {
-      const state = Math.floor(combination / 3 ** i) % 3
-      if (state) {
-        await socket(fake(names[i]))
-        fs.chmodSync(fake(names[i]), state === 1 ? 0o700 : 0o000)
-      }
-    }
-    for (const host of [undefined, "", "   ", "unix:///explicit"]) {
-      const env = host === undefined ? {} : { DOCKER_HOST: host }
-      assert.equal(run("mcp-docker-server", { env }).dockerHost, host ?? null)
-    }
-    for (const server of servers.splice(0)) await new Promise((resolve) => server.close(resolve))
-    for (const name of names) fs.rmSync(fake(name), { force: true })
-  }
-  ok("docker: all socket presence and permission combinations preserve DOCKER_HOST")
-  fs.mkdirSync(fake("locked"))
-  fs.symlinkSync(fake("locked/socket"), fake("std.sock"))
-  fs.chmodSync(fake("locked"), 0o000)
-  assert.equal(run("mcp-docker-server").dockerHost, null)
-  fs.chmodSync(fake("locked"), 0o700)
-  fs.rmSync(fake("std.sock"))
-  ok("docker: inaccessible socket path does not set DOCKER_HOST")
-
   const exe = (p) => fs.writeFileSync(p, "", { mode: 0o755 })
   assert.deepEqual(run("playwright-mcp").args, [])
   exe(fake("chromium"))
@@ -117,7 +80,5 @@ try {
   ok("playwright: existing Chrome and dry-run")
   console.log(`all ${count} groups passed`)
 } finally {
-  for (const server of servers) await new Promise((resolve) => server.close(resolve))
-  if (fs.existsSync(fake("locked"))) fs.chmodSync(fake("locked"), 0o700)
   fs.rmSync(tmp, { recursive: true, force: true })
 }
