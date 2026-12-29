@@ -45,6 +45,23 @@ const REQUIRED_ENV_BY_EXECUTABLE = {
   rea: ["GHIDRA_INSTALL_DIR"],
 }
 
+// Generic system locations used only when the user has not configured the
+// matching setting.
+const PLAYWRIGHT_DEFAULT_CHROME = "/opt/google/chrome/chrome"
+const CHROMIUM_CANDIDATES = ["/usr/bin/chromium-browser", "/usr/bin/chromium"]
+
+// Playwright MCP options that select the browser. Each can be given as a CLI
+// flag or through the matching PLAYWRIGHT_MCP_* env var (see the package README).
+const PLAYWRIGHT_BROWSER_FLAG = /^--(executable-path|browser|config|cdp-endpoint|endpoint|extension)(=|$)/u
+const PLAYWRIGHT_BROWSER_ENV = [
+  "PLAYWRIGHT_MCP_BROWSER",
+  "PLAYWRIGHT_MCP_EXECUTABLE_PATH",
+  "PLAYWRIGHT_MCP_CONFIG",
+  "PLAYWRIGHT_MCP_CDP_ENDPOINT",
+  "PLAYWRIGHT_MCP_ENDPOINT",
+  "PLAYWRIGHT_MCP_EXTENSION",
+]
+
 function fail(message) {
   process.stderr.write(`${message}\n`)
   process.exit(1)
@@ -127,6 +144,42 @@ function mergeEnvFiles() {
   return merged
 }
 
+// True for a regular file with execute permission for this user. This checks
+// type and permissions only; it does not run the file or prove it works.
+function isExecutableFile(candidate) {
+  try {
+    if (!fs.statSync(candidate).isFile()) return false
+    fs.accessSync(candidate, fs.constants.X_OK)
+    return true
+  } catch {
+    return false
+  }
+}
+
+// Per-server defaults that only fill in what the user left unset. They change
+// the child env map and forwarded args, never the launcher's own process.env.
+// Returns the args to forward plus notes for --dry-run (paths, never env values).
+function applyLocalDefaults(env, args) {
+  const notes = []
+
+  // Only when nothing selects a browser (CLI flag or env) and the default
+  // Chrome path is absent; the candidate is checked for type/permissions only.
+  if (
+    serverName === "playwright-mcp" &&
+    !args.some((arg) => PLAYWRIGHT_BROWSER_FLAG.test(arg)) &&
+    !PLAYWRIGHT_BROWSER_ENV.some((key) => (env[key] || "").trim()) &&
+    !fs.existsSync(PLAYWRIGHT_DEFAULT_CHROME)
+  ) {
+    const browser = CHROMIUM_CANDIDATES.find(isExecutableFile)
+    if (browser) {
+      args = [...args, "--executable-path", browser]
+      notes.push(`default --executable-path ${browser}`)
+    }
+  }
+
+  return { args, notes }
+}
+
 // Replace {VAR} placeholders in a header template with env values.
 function buildHeaders(headerTemplates, env) {
   return headerTemplates.map((template) =>
@@ -192,12 +245,15 @@ function launchLocal() {
     }
   }
 
+  const defaults = applyLocalDefaults(mergedEnv, forwardedArgs)
+
   if (isDryRun) {
     reportDryRun(`local  ${serverName} -> ${executablePath}`)
+    for (const note of defaults.notes) reportDryRun(`       ${note}`)
     return
   }
 
-  spawnAndProxy(executablePath, forwardedArgs, { cwd: configRoot, env: mergedEnv })
+  spawnAndProxy(executablePath, defaults.args, { cwd: configRoot, env: mergedEnv })
 }
 
 function launchRemote() {
